@@ -1,0 +1,178 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'houdaabenyahia@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function matchesActiveUnitPrice(unitPriceDa) {
+      return (
+        !exists(/databases/$(database)/documents/settings/pricing) && unitPriceDa == 30
+      ) || (
+        exists(/databases/$(database)/documents/settings/pricing) &&
+        unitPriceDa == get(/databases/$(database)/documents/settings/pricing).data.unitPriceDa
+      );
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'userId', 'customerName', 'phone', 'address', 'email',
+          'quantity', 'unitPriceDa', 'totalPriceDa', 'note', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'customerName', 'phone', 'address', 'email',
+          'quantity', 'unitPriceDa', 'totalPriceDa', 'note', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30
+        && data.address is string && data.address.size() >= 4 && data.address.size() <= 240
+        && data.email is string && data.email.size() <= 120
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 1000000
+        && data.unitPriceDa is int && data.unitPriceDa >= 1 && data.unitPriceDa <= 100000
+        && data.totalPriceDa is int && data.totalPriceDa == data.quantity * data.unitPriceDa
+        && data.note is string && data.note.size() <= 300
+        && data.status is string && data.status in ['pending', 'confirmed', 'dispatched', 'delivered']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductionLog(data) {
+      return data.keys().hasAll([
+          'createdBy', 'dateStr', 'bricksMade', 'totalCostDa', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'createdBy', 'dateStr', 'bricksMade', 'totalCostDa', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.dateStr is string && data.dateStr.size() == 10 && data.dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.bricksMade is int && data.bricksMade >= 1 && data.bricksMade <= 5000000
+        && data.totalCostDa is int && data.totalCostDa >= 0 && data.totalCostDa <= 200000000
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'userId', 'authorName', 'productRating', 'serviceRating', 'comment', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'authorName', 'productRating', 'serviceRating', 'comment', 'createdAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80
+        && data.productRating is int && data.productRating >= 1 && data.productRating <= 5
+        && data.serviceRating is int && data.serviceRating >= 1 && data.serviceRating <= 5
+        && data.comment is string && data.comment.size() >= 4 && data.comment.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPricingSetting(data) {
+      return data.keys().hasAll(['unitPriceDa', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['unitPriceDa', 'updatedBy', 'updatedAt'])
+        && data.unitPriceDa is int && data.unitPriceDa >= 1 && data.unitPriceDa <= 100000
+        && data.updatedBy is string && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && matchesActiveUnitPrice(incoming().unitPriceDa)
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    match /productionLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidProductionLog(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(logId)
+        && isValidProductionLog(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dateStr', 'bricksMade', 'totalCostDa', 'notes', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(reviewId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'pricing';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && settingId == 'pricing'
+        && isValidPricingSetting(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isAdmin() && isValidId(adminId);
+      allow list, write: if false;
+    }
+  }
+}

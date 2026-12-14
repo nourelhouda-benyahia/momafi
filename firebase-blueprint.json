@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Brick Order",
+      "description": "A customer command for Momafi stone-and-cement building bricks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "address": { "type": "string", "minLength": 4, "maxLength": 240 },
+        "email": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "integer" },
+        "unitPriceDa": { "type": "integer" },
+        "totalPriceDa": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "dispatched", "delivered"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "customerName",
+        "phone",
+        "address",
+        "email",
+        "quantity",
+        "unitPriceDa",
+        "totalPriceDa",
+        "note",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductionLog": {
+      "title": "Production Log Entry",
+      "description": "Accountant entry recording bricks produced, batch cost, and notes.",
+      "type": "object",
+      "properties": {
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateStr": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "bricksMade": { "type": "integer" },
+        "totalCostDa": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "createdBy",
+        "dateStr",
+        "bricksMade",
+        "totalCostDa",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Client Rating & Review",
+      "description": "Public customer rating on Momafi product quality and delivery service.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "productRating": { "type": "integer" },
+        "serviceRating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "authorName",
+        "productRating",
+        "serviceRating",
+        "comment",
+        "createdAt"
+      ]
+    },
+    "PricingSetting": {
+      "title": "Brick Unit Price Setting",
+      "description": "Active price per single building brick in Algerian Dinars, controlled by admin (default 30 DA).",
+      "type": "object",
+      "properties": {
+        "unitPriceDa": { "type": "integer" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["unitPriceDa", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer brick orders containing contact PII, accessible only to order owner or verified admin."
+    },
+    "/productionLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ProductionLog" },
+      "description": "Daily brick manufacturing logs managed exclusively by the verified admin accountant."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Public client ratings on Momafi goods and service."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PricingSetting" },
+      "description": "Global storefront pricing configuration writable only by admin."
+    }
+  }
+}
